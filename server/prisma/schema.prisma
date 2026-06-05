@@ -1,0 +1,594 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  OWNER
+  WORKER
+  CUSTOMER
+}
+
+enum CustomerStatus {
+  ACTIVE
+  SUSPENDED
+  PAUSED
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  MISSED
+  CANCELLED
+}
+
+enum DeliverySlot {
+  MORNING
+  EVENING
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum BillStatus {
+  DRAFT
+  GENERATED
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum ExpenseCategory {
+  VENDOR_PAYMENT
+  SALARY
+  FUEL
+  VEHICLE_MAINTENANCE
+  MISC
+}
+
+enum InventoryTransactionType {
+  OPENING
+  PURCHASE
+  PURCHASE_RETURN
+  DELIVERY
+  ADJUSTMENT
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LEAVE
+}
+
+enum NotificationChannel {
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// ─── User & Auth ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String    @id @default(uuid())
+  email        String?   @unique
+  mobile       String    @unique
+  passwordHash String
+  name         String
+  role         Role      @default(CUSTOMER)
+  isActive     Boolean   @default(true)
+  darkMode     Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+  createdBy    String?
+  updatedBy    String?
+
+  refreshTokens RefreshToken[]
+  otpRecords    OtpRecord[]
+  customer      Customer?
+  worker        Worker?
+  auditLogs     AuditLog[]     @relation("AuditUser")
+  notifications Notification[]
+
+  @@index([role])
+  @@index([mobile])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revoked   Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+model OtpRecord {
+  id        String   @id @default(uuid())
+  userId    String?
+  mobile    String
+  otp       String
+  purpose   String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([mobile, purpose])
+  @@map("otp_records")
+}
+
+// ─── Routes ──────────────────────────────────────────────────────────────────
+
+model DeliveryRoute {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  area        String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  createdBy   String?
+  updatedBy   String?
+
+  customers  Customer[]
+  workers    Worker[]
+  deliveries Delivery[]
+
+  @@index([name])
+  @@map("delivery_routes")
+}
+
+// ─── Customers ───────────────────────────────────────────────────────────────
+
+model Customer {
+  id               String         @id @default(uuid())
+  userId           String?        @unique
+  name             String
+  mobile           String         @unique
+  address          String
+  area             String?
+  routeId          String?
+  productId        String?
+  quantity         Float          @default(1)
+  morningDelivery  Boolean        @default(true)
+  eveningDelivery  Boolean        @default(false)
+  status           CustomerStatus @default(ACTIVE)
+  notes            String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  deletedAt        DateTime?
+  createdBy        String?
+  updatedBy        String?
+
+  user       User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  route      DeliveryRoute? @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  product    Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  deliveries Delivery[]
+  bills      Bill[]
+  payments   Payment[]
+
+  @@index([routeId])
+  @@index([status])
+  @@index([area])
+  @@map("customers")
+}
+
+// ─── Workers ─────────────────────────────────────────────────────────────────
+
+model Worker {
+  id          String    @id @default(uuid())
+  userId      String    @unique
+  address     String?
+  joiningDate DateTime
+  salary      Float     @default(0)
+  routeId     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  createdBy   String?
+  updatedBy   String?
+
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  route        DeliveryRoute? @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  deliveries   Delivery[]
+  attendances  Attendance[]
+  salaryRecords SalaryRecord[]
+
+  @@index([routeId])
+  @@map("workers")
+}
+
+model Attendance {
+  id        String           @id @default(uuid())
+  workerId  String
+  date      DateTime         @db.Date
+  status    AttendanceStatus @default(PRESENT)
+  notes     String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([workerId, date])
+  @@index([workerId])
+  @@map("attendances")
+}
+
+model SalaryRecord {
+  id           String    @id @default(uuid())
+  workerId     String
+  month        Int
+  year         Int
+  baseSalary   Float
+  deductions   Float     @default(0)
+  bonus        Float     @default(0)
+  netSalary    Float
+  paidAt       DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  createdBy    String?
+  updatedBy    String?
+
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([workerId, month, year])
+  @@index([workerId])
+  @@map("salary_records")
+}
+
+// ─── Vendors ─────────────────────────────────────────────────────────────────
+
+model Vendor {
+  id           String    @id @default(uuid())
+  name         String
+  contactNumber String
+  address      String?
+  milkBrands   String[]
+  paymentTerms String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+  createdBy    String?
+  updatedBy    String?
+
+  purchases       Purchase[]
+  ledgerEntries   VendorLedgerEntry[]
+  vendorPayments  VendorPayment[]
+
+  @@index([name])
+  @@map("vendors")
+}
+
+model VendorLedgerEntry {
+  id          String   @id @default(uuid())
+  vendorId    String
+  description String
+  debit       Float    @default(0)
+  credit      Float    @default(0)
+  balance     Float    @default(0)
+  referenceId String?
+  createdAt   DateTime @default(now())
+  createdBy   String?
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_ledger_entries")
+}
+
+model VendorPayment {
+  id          String        @id @default(uuid())
+  vendorId    String
+  amount      Float
+  status      PaymentStatus @default(PAID)
+  paymentDate DateTime      @default(now())
+  notes       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  createdBy   String?
+  updatedBy   String?
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_payments")
+}
+
+// ─── Products & Inventory ────────────────────────────────────────────────────
+
+model Product {
+  id            String    @id @default(uuid())
+  name          String
+  brand         String
+  packetSize    String
+  purchasePrice Float
+  sellingPrice  Float
+  stock         Float     @default(0)
+  lowStockThreshold Float @default(10)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  createdBy     String?
+  updatedBy     String?
+
+  customers              Customer[]
+  purchases              Purchase[]
+  purchaseReturns        PurchaseReturn[]
+  inventoryTransactions  InventoryTransaction[]
+
+  @@index([brand])
+  @@index([name])
+  @@map("products")
+}
+
+model InventoryTransaction {
+  id        String                   @id @default(uuid())
+  productId String
+  type      InventoryTransactionType
+  quantity  Float
+  stockBefore Float
+  stockAfter  Float
+  referenceId String?
+  notes     String?
+  createdAt DateTime                 @default(now())
+  createdBy String?
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([type])
+  @@map("inventory_transactions")
+}
+
+// ─── Purchases ───────────────────────────────────────────────────────────────
+
+model Purchase {
+  id          String    @id @default(uuid())
+  vendorId    String
+  productId   String
+  quantity    Float
+  rate        Float
+  total       Float
+  billUrl     String?
+  purchaseDate DateTime @default(now())
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  createdBy   String?
+  updatedBy   String?
+
+  vendor  Vendor  @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([vendorId])
+  @@index([productId])
+  @@index([purchaseDate])
+  @@map("purchases")
+}
+
+model PurchaseReturn {
+  id          String   @id @default(uuid())
+  vendorId    String
+  productId   String
+  quantity    Float
+  rate        Float
+  total       Float
+  returnDate  DateTime @default(now())
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId])
+  @@map("purchase_returns")
+}
+
+// ─── Deliveries ────────────────────────────────────────────────────────────────
+
+model Delivery {
+  id          String         @id @default(uuid())
+  customerId  String
+  workerId    String?
+  routeId     String?
+  productId   String?
+  quantity    Float
+  slot        DeliverySlot
+  status      DeliveryStatus @default(PENDING)
+  deliveryDate DateTime      @db.Date
+  deliveredAt DateTime?
+  notes       String?
+  issueReport String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  createdBy   String?
+  updatedBy   String?
+
+  customer Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  worker   Worker?        @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  route    DeliveryRoute? @relation(fields: [routeId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([workerId])
+  @@index([deliveryDate])
+  @@index([status])
+  @@map("deliveries")
+}
+
+// ─── Billing ─────────────────────────────────────────────────────────────────
+
+model BillingSettings {
+  id              String   @id @default(uuid())
+  gstEnabled      Boolean  @default(false)
+  gstRate         Float    @default(0)
+  billingDay      Int      @default(1)
+  dueDays         Int      @default(7)
+  invoicePrefix   String   @default("INV")
+  whatsappEnabled Boolean  @default(true)
+  smsEnabled      Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  updatedBy       String?
+
+  @@map("billing_settings")
+}
+
+model Bill {
+  id              String     @id @default(uuid())
+  invoiceNumber   String     @unique
+  customerId      String
+  month           Int
+  year            Int
+  quantity        Float
+  deliveryDays    Int
+  unitPrice       Float
+  subtotal        Float
+  gstAmount       Float      @default(0)
+  total           Float
+  status          BillStatus @default(GENERATED)
+  pdfUrl          String?
+  dueDate         DateTime?
+  paidAt          DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  deletedAt       DateTime?
+  createdBy       String?
+  updatedBy       String?
+
+  customer Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@unique([customerId, month, year])
+  @@index([customerId])
+  @@index([status])
+  @@index([year, month])
+  @@map("bills")
+}
+
+// ─── Payments ────────────────────────────────────────────────────────────────
+
+model Payment {
+  id                String        @id @default(uuid())
+  billId            String?
+  customerId        String
+  amount            Float
+  status            PaymentStatus @default(PENDING)
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  razorpaySignature String?
+  method            String?
+  paidAt            DateTime?
+  refundedAt        DateTime?
+  notes             String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  createdBy         String?
+
+  bill     Bill?    @relation(fields: [billId], references: [id], onDelete: SetNull)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([billId])
+  @@index([status])
+  @@index([razorpayOrderId])
+  @@map("payments")
+}
+
+// ─── Expenses ────────────────────────────────────────────────────────────────
+
+model Expense {
+  id          String          @id @default(uuid())
+  category    ExpenseCategory
+  amount      Float
+  description String
+  expenseDate DateTime        @default(now())
+  receiptUrl  String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  deletedAt   DateTime?
+  createdBy   String?
+  updatedBy   String?
+
+  @@index([category])
+  @@index([expenseDate])
+  @@map("expenses")
+}
+
+// ─── Notifications ───────────────────────────────────────────────────────────
+
+model Notification {
+  id        String              @id @default(uuid())
+  userId    String?
+  mobile    String
+  channel   NotificationChannel
+  type      String
+  message   String
+  status    NotificationStatus  @default(PENDING)
+  metadata  Json?
+  sentAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([mobile])
+  @@index([status])
+  @@map("notifications")
+}
+
+// ─── Audit ───────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  entity     String
+  entityId   String?
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation("AuditUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

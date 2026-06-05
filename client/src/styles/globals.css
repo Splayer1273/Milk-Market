@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-primary: 37 99 235;
+    --color-success: 34 197 94;
+    --color-warning: 245 158 11;
+    --color-danger: 239 68 68;
+    --color-bg: 248 250 252;
+    --color-text: 15 23 42;
+    --color-border: 226 232 240;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --color-bg: 15 23 42;
+    --color-text: 248 250 252;
+    --color-border: 51 65 85;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans min-h-screen;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  .dark body {
+    @apply bg-slate-900 text-slate-50;
+  }
+
+  #root {
+    @apply min-h-screen;
+  }
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border border-border dark:border-slate-700 shadow-card rounded-lg;
+  }
+
+  .page-container {
+    @apply px-4 pb-24 pt-4 md:px-6 md:pb-8 md:pt-6 max-w-7xl mx-auto w-full;
+  }
+
+  .stat-value {
+    @apply text-2xl md:text-3xl font-bold tracking-tight text-foreground dark:text-slate-50;
+  }
+
+  .stat-label {
+    @apply text-sm text-muted-foreground font-medium;
+  }
+}
+
+@layer utilities {
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+}
